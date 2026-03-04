@@ -2,7 +2,7 @@
 
 Módulo de conciliação automática de transações financeiras, implementado como microserviço Cloud Native. Este repositório foca na API de query e persistência, integrada a um ecossistema orientado a eventos.
 
-** Nota:** Para a defesa detalhada da arquitetura, trade-offs, estratégia de DevSecOps, IA, FinOps e **Liderança Técnica**, consulte o documento PDF em anexo no repositório: `Arquitetura_e_Lideranca_Tecnica.pdf`.
+* Nota:* Para a defesa detalhada da arquitetura, trade-offs, estratégia de DevSecOps, IA, FinOps e **Liderança Técnica**, consulte o documento PDF em anexo no repositório: `Arquitetura_e_Lideranca_Tecnica.pdf`.
 
 ---
 
