@@ -1,87 +1,59 @@
 # Case Técnico – Conciliação Financeira com IA
 
-Módulo de conciliação automática de transações financeiras usando IA, implementado como
-microserviço Cloud Native com Spring Boot 3.2, Java 21, MongoDB, Redis e Kafka.
+Módulo de conciliação automática de transações financeiras, implementado como microserviço Cloud Native. Este repositório foca na API de query e persistência, integrada a um ecossistema orientado a eventos.
+
+** Nota:** Para a defesa detalhada da arquitetura, trade-offs, estratégia de DevSecOps, IA, FinOps e **Liderança Técnica**, consulte o documento PDF em anexo no repositório: `Arquitetura_e_Lideranca_Tecnica.pdf`.
 
 ---
 
-## Arquitetura
+##  Estrutura de Microserviços (Visão Geral)
+- **MS-Load-Comprovantes:** Ingestão de arquivos.
+- **MS-Ingestão-OpenBanking:** Consumo de APIs externas.
+- **MS-Publisher-ERP:** Publicação de lançamentos.
+- **API Motor VerteIA:** Motor de IA (Score de conciliação).
+- **MS-Conciliacao-Query-API:** Este repositório (Persistência e REST).
+- **MS-Fraude-Alerta:** Webhooks e notificações.
 
-O sistema é composto por microserviços que se comunicam via tópicos Kafka:
-
-| Microserviço | Responsabilidade |
-|---|---|
-| MS-Load-Comprovantes | Ingere e normaliza comprovantes de arquivos |
-| MS-Ingestão-OpenBanking | Consome dados transacionais Open Banking |
-| MS-Publisher-ERP | Padroniza e publica lançamentos do ERP |
-| **API Motor VerteIA** | **Motor de IA que calcula score de conciliação** |
-| MS-Conciliacao-Query-API | Persiste resultados e expõe API REST (este repositório) |
-| MS-Fraude-Alerta | Dispara alertas via webhook para o Teams |
-
-### Por que estas tecnologias?
-
-**Kafka:** Desacoplamento entre produtores e consumidores, suporte a replay de eventos,
-alta throughput para volumetria de milhões de transações e durabilidade configurável.
-
-**MongoDB:** Schema flexível para documentos de conciliação heterogêneos (comprovante vs.
-OpenBanking vs. ERP têm estruturas diferentes). Índices compostos por `status + dataConciliacao`
-garantem consultas eficientes mesmo com milhões de registros.
-
-**Redis (TTL ~24h):** Camada de cache para leituras frequentes dos dados conciliados pelo ERP.
-Reduz diretamente o custo de I/O no MongoDB e latência da API REST.
-
-**Spring Boot 3.2 + Java 21:** Virtual Threads (Project Loom) aumentam throughput de I/O
-sem adicionar complexidade de programação reativa. Ecossistema maduro com integração
-nativa para Kafka, MongoDB, Redis e Spring Security OAuth2.
-
-**OAuth2/JWT + API Gateway:** Autenticação stateless, compatível com múltiplos clients
-(ERP, sistemas downstream). Cofre de Senhas (ex: HashiCorp Vault) centraliza rotação de
-credenciais sem downtime.
+**Stack Principal:** Java 21, Spring Boot 3.2 (Virtual Threads), MongoDB, Redis, Kafka, JWT.
 
 ---
 
-## Segurança
+## Variáveis de Ambiente e Configuração
 
-- **Em trânsito:** TLS 1.3 obrigatório entre todos os serviços; JWT validado via Spring Security
-- **Em repouso:** Criptografia em nível de storage no MongoDB Atlas / cloud provider
-- **API:** `@PreAuthorize` por scope JWT, validação `@Valid` em todas as entradas, GlobalExceptionHandler
-  que nunca vaza stack trace para o cliente
-- **Pipeline:** OWASP Dependency Check (bloqueia build com CVE >= 7.0) + Trivy (scan da imagem Docker)
-- **Secrets:** Nunca em código ou `application.yml`. Injetados via variáveis de ambiente / Vault
-
----
-
-## FinOps
-
-| Estratégia | Impacto |
-|---|---|
-| Cache Redis com TTL 24h | Reduz leituras MongoDB em ~70% para consultas do ERP |
-| Autoscaling de consumers Kafka por lag | Escala só quando há fila, evita over-provisioning |
-| Spot instances para workers de conciliação | Redução de até 70% no custo de compute |
-| Índices compostos MongoDB (status+data) | Elimina full collection scans, reduz IOPS cobrado |
-| Tagging de recursos por squad/domínio | Visibilidade de custo por área para chargeback |
+As configurações principais ficam no `application.yml` ou injetadas via ambiente:
+- `MONGO_URI`: URI de conexão com o MongoDB (padrão: `mongodb://localhost:27017/conciliacao`)
+- `REDIS_HOST`: Host do Redis para cache (padrão: `localhost`)
+- `KAFKA_BOOTSTRAP`: Servidores do Kafka (padrão: `localhost:9092`)
+- `JWT_ISSUER_URI`: URI do provedor OAuth2/Keycloak (padrão: `http://localhost:8080/realms/conciliacao`)
 
 ---
 
-## Observabilidade
+## Como Executar Localmente
 
-- **Métricas:** Spring Actuator + Micrometer → Prometheus → Grafana
-- **Health checks:** `/actuator/health` exposto para liveness/readiness no Kubernetes
-- **Logs estruturados:** Pattern com `traceId` para correlação entre microserviços
-- **Rastreamento distribuído:** Compatível com OpenTelemetry / Zipkin
+**Pré-requisitos:** Java 21, Maven 3.9+, Docker e Docker Compose.
 
----
-
-## Como rodar
-
-**Pré-requisitos:** Java 21, Maven 3.9+, Docker
-
+1. **Subir a Infraestrutura (MongoDB, Redis, Kafka, Kafka UI):**
 ```bash
-# Subir toda a infraestrutura (MongoDB, Redis, Kafka, Kafka UI)
 docker-compose up -d
 
-# Rodar testes com relatório de cobertura
+(A interface do Kafka UI estará disponível em http://localhost:9091)
+ * Rodar a Aplicação:
+<!-- end list -->
+mvn spring-boot:run
+
+🧪 Cobertura de Testes e Qualidade
+O projeto utiliza JaCoCo para relatórios de cobertura (mínimo exigido na pipeline: 70%) e OWASP Dependency Check para scan de vulnerabilidades nas dependências.
+Para executar os testes, validações e gerar relatórios:
 mvn clean verify
 
-# Subir a aplicação
-mvn spring-boot:run
+ * Relatório de Cobertura: target/site/jacoco/index.html
+ * Relatório OWASP: target/dependency-check-report.html
+🔗 Endpoints Principais e Swagger
+Com a aplicação rodando, a documentação interativa (OpenAPI 3) fica disponível em:
+👉 http://localhost:8080/swagger-ui.html
+Principais Rotas:
+ * POST /api/v1/conciliacoes: Registra conciliação e aciona motor IA.
+ * GET /api/v1/conciliacoes/{id}: Busca dados (com cache em Redis).
+ * GET /api/v1/conciliacoes: Lista paginada com filtro por status.
+ * GET /actuator/health: Health check (Liveness/Readiness).
+<!-- end list -->

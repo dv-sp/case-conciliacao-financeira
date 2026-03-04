@@ -1,80 +1,95 @@
 package br.com.douglasvieira.conciliacao.controller;
 
-import br.com.douglasvieira.conciliacao.domain.Conciliacao;
 import br.com.douglasvieira.conciliacao.dto.ConciliacaoResponse;
-import br.com.douglasvieira.conciliacao.dto.ErrorResponse;
 import br.com.douglasvieira.conciliacao.enums.StatusConciliacao;
 import br.com.douglasvieira.conciliacao.service.ConciliacaoService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
-import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
 
-@RestController
-@RequestMapping("/api/v1/conciliacoes")
-@RequiredArgsConstructor
-@Tag(name = "Conciliações", description = "Consulta e gestão de conciliações financeiras")
-@SecurityRequirement(name = "bearerAuth")
-public class ConciliacaoController {
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 
-    private final ConciliacaoService conciliacaoService;
+@WebMvcTest(ConciliacaoController.class)
+class ConciliacaoControllerTest {
 
-    @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('SCOPE_conciliacao:read')")
-    @Operation(summary = "Busca conciliação por ID",
-        responses = {
-            @ApiResponse(responseCode = "200", description = "Conciliação encontrada"),
-            @ApiResponse(responseCode = "404", description = "Não encontrada",
-                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "401", description = "Não autenticado")
-        })
-    public ResponseEntity<ConciliacaoResponse> buscarPorId(@PathVariable String id) {
-        return ResponseEntity.ok(conciliacaoService.buscarPorId(id));
-    }
+    @Autowired
+    private MockMvc mockMvc; // simula chamadas HTTP sem subir o servidor de verdade
 
-    @GetMapping
-    @PreAuthorize("hasAuthority('SCOPE_conciliacao:read')")
-    @Operation(summary = "Lista conciliações com paginação e filtro por status")
-    public ResponseEntity<Page<ConciliacaoResponse>> listar(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) StatusConciliacao status) {
-        return ResponseEntity.ok(
-            conciliacaoService.listar(status, PageRequest.of(page, size))
-        );
-    }
+    @Autowired
+    private ObjectMapper objectMapper; // converte objetos Java em JSON
 
-    @PostMapping
-    @PreAuthorize("hasAuthority('SCOPE_conciliacao:write')")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Registra nova conciliação e aciona motor IA")
-    public ResponseEntity<ConciliacaoResponse> criar(
-            @RequestBody @Valid ConciliacaoRequest request) {
-        var conciliacao = Conciliacao.builder()
-            .transacaoOrigem(request.transacaoOrigem())
-            .valor(request.valor())
+    @MockBean
+    private ConciliacaoService conciliacaoService; // versão "falsa" do serviço, só para o teste
+
+    @Test
+    @DisplayName("GET /conciliacoes/{id} deve retornar 200 quando conciliação existe")
+    @WithMockUser(authorities = "SCOPE_conciliacao:read") // simula um usuário logado
+    void buscarPorId_existente_retorna200() throws Exception {
+        var resposta = ConciliacaoResponse.builder()
+            .id("id-123")
+            .transacaoOrigem("TX-ABC")
+            .valor(new BigDecimal("1500.00"))
+            .status(StatusConciliacao.CONCILIADO)
             .build();
-        return ResponseEntity.status(HttpStatus.CREATED)
-            .body(conciliacaoService.salvar(conciliacao));
+
+        when(conciliacaoService.buscarPorId("id-123")).thenReturn(resposta);
+
+        mockMvc.perform(get("/api/v1/conciliacoes/id-123"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value("id-123"))
+            .andExpect(jsonPath("$.status").value("CONCILIADO"));
     }
 
-    // Record para request — valida entrada sem deixar dados inválidos chegarem ao serviço
-    public record ConciliacaoRequest(
-        @NotNull(message = "transacaoOrigem é obrigatório") String transacaoOrigem,
-        @NotNull @Positive(message = "valor deve ser positivo") BigDecimal valor
-    ) {}
+    @Test
+    @DisplayName("GET /conciliacoes/{id} deve retornar 401 sem autenticação")
+    void buscarPorId_semAutenticacao_retorna401() throws Exception {
+        mockMvc.perform(get("/api/v1/conciliacoes/id-123"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("POST /conciliacoes com body inválido deve retornar 400")
+    @WithMockUser(authorities = "SCOPE_conciliacao:write")
+    void criar_bodyInvalido_retorna400() throws Exception {
+        // mandando um JSON vazio — vai falhar na validação
+        String bodyInvalido = "{}";
+
+        mockMvc.perform(post("/api/v1/conciliacoes")
+                .contentType(APPLICATION_JSON)
+                .content(bodyInvalido))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("POST /conciliacoes válido deve retornar 201")
+    @WithMockUser(authorities = "SCOPE_conciliacao:write")
+    void criar_bodyValido_retorna201() throws Exception {
+        var request = new ConciliacaoController.ConciliacaoRequest(
+            "TX-999", new BigDecimal("200.00"));
+
+        var resposta = ConciliacaoResponse.builder()
+            .id("novo-id")
+            .status(StatusConciliacao.CONCILIADO)
+            .build();
+
+        when(conciliacaoService.salvar(org.mockito.ArgumentMatchers.any()))
+            .thenReturn(resposta);
+
+        mockMvc.perform(post("/api/v1/conciliacoes")
+                .contentType(APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.id").value("novo-id"));
+    }
 }
