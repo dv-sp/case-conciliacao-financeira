@@ -1,0 +1,60 @@
+spring:
+  application:
+    name: conciliacao-financeira
+
+  data:
+    mongodb:
+      uri: ${MONGO_URI:mongodb://localhost:27017/conciliacao}
+
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: 6379
+      timeout: 2000ms
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      retries: 3
+      acks: all
+
+  cache:
+    type: redis
+    redis:
+      time-to-live: 86400000  # 24h em ms
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER_URI:http://localhost:8080/realms/conciliacao}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+
+kafka:
+  topics:
+    conciliado: conciliado
+    alerta-fraude: alerta-fraude
+    revisao-humana: revisao-humana
+
+logging:
+  level:
+    br.com.douglasvieira: INFO
+    org.springframework.kafka: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} traceId=%X{traceId} - %msg%n"
+
+server:
+  port: 8080
